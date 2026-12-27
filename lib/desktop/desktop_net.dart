@@ -17,8 +17,9 @@ class DesktopNet {
 
   /// Tiny answers that prove DNS, TCP and TLS through the tunnel all work.
   static const probeUrls = <String>[
+    'http://cp.cloudflare.com/generate_204',
+    'http://www.gstatic.com/generate_204',
     'https://cp.cloudflare.com/generate_204',
-    'https://www.gstatic.com/generate_204',
   ];
 
   /// True while something accepts connections on `127.0.0.1:[port]`.

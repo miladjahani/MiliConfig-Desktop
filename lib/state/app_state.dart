@@ -848,10 +848,36 @@ class AppState extends ChangeNotifier {
 
   /// Live policy sync: pushes every category's strategy/node
   /// choice to its live `select` group with ZERO core reload and ZERO disconnect.
+  String _globalAutoTarget({required bool isConcord}) {
+    if (isConcord) {
+      final own = concordConnection(nativeConcord: isDesktopPlatform);
+      if (own != null && !own.isEmpty) {
+        if (own.exitType != null ||
+            own.activeNames.length == 1 ||
+            own.preferFirstActive) {
+          return own.activeNames.first;
+        }
+        return '${MihomoRoutes.globalGroup}-ACTIVE';
+      }
+      return '${MihomoRoutes.globalGroup}-SMART';
+    }
+    final own = mihomoConnection();
+    if (own != null && !own.isEmpty) {
+      if (own.exitType != null ||
+          own.activeNames.length == 1 ||
+          own.preferFirstActive) {
+        return own.activeNames.first;
+      }
+      return '${MihomoRoutes.globalGroup}-ACTIVE';
+    }
+    return '${MihomoRoutes.globalGroup}-AUTO';
+  }
+
   Future<void> _applyMihomoRouteSelections() async {
     if (!isConnected || !_isClashEngine(runningEngine)) return;
     if (!MihomoController.isSupported) return;
     final isConcord = runningEngine == 'concord';
+    final globalTarget = _globalAutoTarget(isConcord: isConcord);
     for (final route in mihomoRoutes.groups) {
       if (!route.isGlobal && !route.enabled) continue;
       if (route.mode == MihomoRouteMode.direct || route.mode == MihomoRouteMode.reject) {
@@ -859,9 +885,7 @@ class AppState extends ChangeNotifier {
       }
       if (route.mode == MihomoRouteMode.auto) {
         final autoTarget = route.isGlobal
-            ? (isConcord
-                  ? '${MihomoRoutes.globalGroup}-SMART'
-                  : '${MihomoRoutes.globalGroup}-AUTO')
+            ? globalTarget
             : MihomoConfigBuilder.autoName(route.safeKey);
         try {
           await MihomoController.select(route.groupName, autoTarget);
@@ -869,14 +893,16 @@ class AppState extends ChangeNotifier {
       } else if (route.mode == MihomoRouteMode.manual) {
         final selected = route.selected;
         if (selected == null || selected.isEmpty) continue;
-        final isStaleCrossEngineWorker =
-            (!isConcord && selected.startsWith('CONCORD-WORKER-')) ||
-            (isConcord && selected.startsWith('MILI-WORKER-'));
-        final target = isStaleCrossEngineWorker
+        final isStaleCrossEngine =
+            (!isConcord && selected.startsWith('CONCORD-')) ||
+            (isConcord &&
+                (selected.startsWith('MILI-WORKER-') ||
+                    selected.startsWith('MILI-NODE-') ||
+                    selected.startsWith('MILI-WARP-') ||
+                    selected.startsWith('MILI-CHAIN-')));
+        final target = isStaleCrossEngine
             ? (route.isGlobal
-                  ? (isConcord
-                        ? '${MihomoRoutes.globalGroup}-SMART'
-                        : '${MihomoRoutes.globalGroup}-AUTO')
+                  ? globalTarget
                   : MihomoConfigBuilder.autoName(route.safeKey))
             : selected;
         try {
@@ -1162,6 +1188,7 @@ class AppState extends ChangeNotifier {
         worker: worker,
         extraWorkers: accountWorkers,
         uuid: workerUuid,
+        overrideNode: nodeChain,
       );
     } on StateError catch (e) {
       mihomoConnectionError = e.message;
@@ -1214,6 +1241,7 @@ class AppState extends ChangeNotifier {
         worker: worker,
         extraWorkers: accountWorkers,
         uuid: workerUuid,
+        overrideNode: nodeChain,
         nativeConcord: nativeConcord ?? isDesktopPlatform,
       );
     } on StateError catch (e) {
@@ -1744,6 +1772,14 @@ class AppState extends ChangeNotifier {
       if (isClashLike) {
         final concord = isConcord;
         final subs = concord ? concordSubscriptions : mihomoSubscriptions;
+        if (mode == ConnectionMode.warp &&
+            (profile.warp.account == null || profile.warp.endpoints.isEmpty)) {
+          await renewWarpAccount();
+        }
+        if (mode == ConnectionMode.masque &&
+            (profile.masque.account == null || profile.masque.endpoints.isEmpty)) {
+          await renewMasqueAccount();
+        }
         final String yaml;
         ExitNode? clashExit;
         if (concord) {
@@ -2083,6 +2119,10 @@ class AppState extends ChangeNotifier {
   /// its mixed port plus the system proxy when it does not (a standard account, a missing
   /// driver), so a subscription always connects instead of failing.
   Future<void> _connectDesktopMihomo() async {
+    if (mode == ConnectionMode.warp &&
+        (profile.warp.account == null || profile.warp.endpoints.isEmpty)) {
+      await renewWarpAccount();
+    }
     final own = mihomoConnection(strict: mihomoSubscriptions.isEmpty);
     if (mihomoSubscriptions.isEmpty && (own == null || own.isEmpty)) {
       throw StateError(
@@ -2150,6 +2190,7 @@ class AppState extends ChangeNotifier {
         unawaited(refreshMyIps());
         unawaited(refreshUsage());
         unawaited(testPing());
+        unawaited(_applyMihomoRouteSelections());
         unawaited(refreshMihomoRouteIps());
         return;
       } on WindowsEngineException catch (e) {
@@ -2168,6 +2209,14 @@ class AppState extends ChangeNotifier {
   /// with optional whole-system TUN + BBR/CUBIC congestion control, falling
   /// back to its mixed port + system proxy if TUN is unavailable.
   Future<void> _connectDesktopConcord() async {
+    if (mode == ConnectionMode.warp &&
+        (profile.warp.account == null || profile.warp.endpoints.isEmpty)) {
+      await renewWarpAccount();
+    }
+    if (mode == ConnectionMode.masque &&
+        (profile.masque.account == null || profile.masque.endpoints.isEmpty)) {
+      await renewMasqueAccount();
+    }
     final own = concordConnection(
       strict: concordSubscriptions.isEmpty,
       nativeConcord: true,
@@ -2236,6 +2285,7 @@ class AppState extends ChangeNotifier {
         unawaited(DesktopNet.resetTraffic());
         unawaited(refreshMyIps());
         unawaited(refreshUsage());
+        unawaited(_applyMihomoRouteSelections());
         unawaited(testPing());
         unawaited(refreshMihomoRouteIps());
         return;
@@ -2793,26 +2843,33 @@ class AppState extends ChangeNotifier {
   /// Measures real HTTP 204 round-trip latency through the active local proxy
   /// port (works uniformly for Xray, Mihomo, and Concord without risking JNI crashes).
   Future<int?> _proxyHttpDelay(int port) async {
-    final client = HttpClient()
-      ..connectionTimeout = const Duration(seconds: 5)
-      ..findProxy = (_) => 'PROXY 127.0.0.1:$port';
-    try {
-      final sw = Stopwatch()..start();
-      final req = await client
-          .getUrl(Uri.parse('https://www.gstatic.com/generate_204'))
-          .timeout(const Duration(seconds: 6));
-      final resp = await req.close().timeout(const Duration(seconds: 6));
-      await resp.drain<void>();
-      sw.stop();
-      if (resp.statusCode >= 200 && resp.statusCode < 400) {
-        return sw.elapsedMilliseconds.clamp(1, 9999);
+    const urls = <String>[
+      'http://cp.cloudflare.com/generate_204',
+      'http://www.gstatic.com/generate_204',
+      'https://cp.cloudflare.com/generate_204',
+    ];
+    for (final url in urls) {
+      final client = HttpClient()
+        ..connectionTimeout = const Duration(seconds: 5)
+        ..findProxy = (_) => 'PROXY 127.0.0.1:$port';
+      try {
+        final sw = Stopwatch()..start();
+        final req = await client
+            .getUrl(Uri.parse(url))
+            .timeout(const Duration(seconds: 6));
+        final resp = await req.close().timeout(const Duration(seconds: 6));
+        await resp.drain<void>();
+        sw.stop();
+        if (resp.statusCode >= 200 && resp.statusCode < 400) {
+          return sw.elapsedMilliseconds.clamp(1, 9999);
+        }
+      } catch (_) {
+        // Try next probe URL.
+      } finally {
+        client.close(force: true);
       }
-      return null;
-    } catch (_) {
-      return null;
-    } finally {
-      client.close(force: true);
     }
+    return null;
   }
 
   /// TCP latency to the selected exit's own endpoint (a node's server, the worker's host or
@@ -2992,9 +3049,10 @@ class AppState extends ChangeNotifier {
       setMode(ConnectionMode.node);
     } else {
       // Chain Proton as the WireGuard exit behind Worker / WARP / MASQUE / Serverless.
+      // Switch mode FIRST so setExitChain/setExitNode write under targetMode.
+      setMode(targetMode);
       setExitChain(chain);
       setExitNode(ExitNode.chain);
-      setMode(targetMode);
     }
     notifyListeners();
   }

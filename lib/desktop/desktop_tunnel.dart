@@ -334,9 +334,13 @@ class DesktopTunnel {
     int? ttl;
     String target;
     if (remaining.isNotEmpty) {
+      final fullCandidate = '$word.$remaining'.trim().toLowerCase();
       final lowerWord = word.toLowerCase();
       final parsedTtl = int.tryParse(word);
-      if (parsedTtl != null &&
+      if (InternetAddress.tryParse(fullCandidate) != null) {
+        // Bare IP address (e.g. `mili.1.2.3.4`) is rejected by MiLi-Core embed.
+        target = 'smart';
+      } else if (parsedTtl != null &&
           parsedTtl >= 1 &&
           parsedTtl <= 255 &&
           parsedTtl.toString() == word) {
@@ -345,7 +349,7 @@ class DesktopTunnel {
       } else if (_miliDropWords.contains(lowerWord)) {
         target = remaining.trim().toLowerCase();
       } else {
-        target = '$word.$remaining'.trim().toLowerCase();
+        target = fullCandidate;
       }
     } else {
       target = word.trim().toLowerCase();
@@ -370,9 +374,11 @@ class DesktopTunnel {
     if (_miliPoolTokens.contains(target)) return true;
     if (!target.contains('.')) return false;
     if (InternetAddress.tryParse(target) != null) return false;
-    for (final label in target.split('.')) {
+    final labels = target.split('.');
+    for (final label in labels) {
       if (label.isEmpty || label.length > 63) return false;
     }
+    if (RegExp(r'^[0-9]+$').hasMatch(labels.last)) return false;
     return RegExp(r'^[a-z0-9.-]+$').hasMatch(target);
   }
 

@@ -1,0 +1,114 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup .NET 8 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Run Unit Tests
+        run: dotnet test tests/MiliConfig.Desktop.Tests/MiliConfig.Desktop.Tests.csproj -c Release
+
+      - name: Publish Windows 10/11 x64 (Self-Contained net8.0-windows)
+        run: |
+          dotnet publish src/MiliConfig.Desktop/MiliConfig.Desktop.csproj `
+            -c Release -f net8.0-windows -r win-x64 --self-contained true `
+            -p:PublishSingleFile=false `
+            -o dist/win10-11-x64
+
+      - name: Publish Windows 7 SP1 Legacy x64 (net48)
+        run: |
+          dotnet publish src/MiliConfig.Desktop/MiliConfig.Desktop.csproj `
+            -c Release -f net48 `
+            -o dist/win7-sp1-x64
+
+      - name: Download & Bundle Official Cores (Windows 10/11 — All 5 Engines)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $cores = "dist/win10-11-x64/cores"
+          New-Item -ItemType Directory -Force -Path $cores | Out-Null
+          New-Item -ItemType Directory -Force -Path "$cores/tor" | Out-Null
+          New-Item -ItemType Directory -Force -Path "tmp_cores" | Out-Null
+
+          # 1. Xray base package (wintun.dll, geoip.dat, geosite.dat) + MiLi-Core xray.exe
+          Invoke-WebRequest -Uri "https://github.com/XTLS/Xray-core/releases/download/v26.11.9/Xray-windows-64.zip" -OutFile "tmp_cores/xray-base.zip"
+          Expand-Archive -Path "tmp_cores/xray-base.zip" -DestinationPath "tmp_cores/xray-base" -Force
+          Copy-Item "tmp_cores/xray-base/geoip.dat" "$cores/geoip.dat" -Force
+          Copy-Item "tmp_cores/xray-base/geosite.dat" "$cores/geosite.dat" -Force
+          if (Test-Path "tmp_cores/xray-base/wintun.dll") { Copy-Item "tmp_cores/xray-base/wintun.dll" "$cores/wintun.dll" -Force }
+
+          Invoke-WebRequest -Uri "https://github.com/miladjahani/MiLi-Core/releases/download/v26.12.15-mili.4/mili-core-windows-amd64.exe" -OutFile "$cores/xray.exe"
+
+          # 2. Mihomo (MiLi-Mihomo)
+          Invoke-WebRequest -Uri "https://github.com/miladjahani/MiLi-Mihomo/releases/download/v1.19.35-mili.1/mili-mihomo-windows-amd64.exe" -OutFile "$cores/mihomo.exe"
+
+          # 3. Concord (Rust Core)
+          Invoke-WebRequest -Uri "https://github.com/concord-net/concord/releases/download/v0.1.0%2B3/concord-v0.1.0.3-x86_64-pc-windows-msvc.exe" -OutFile "$cores/concord.exe"
+
+          # 4. Aether v2.5.0 (Rust + quiche MASQUE/WARP/Gool/MiM)
+          Invoke-WebRequest -Uri "https://github.com/CluvexStudio/Aether/releases/download/v2.5.0/aether-windows-x86_64.zip" -OutFile "tmp_cores/aether.zip"
+          Expand-Archive -Path "tmp_cores/aether.zip" -DestinationPath "tmp_cores/aether" -Force
+          $aetherExe = Get-ChildItem -Path "tmp_cores/aether" -Recurse -Filter "aether*.exe" | Select-Object -First 1
+          Copy-Item $aetherExe.FullName "$cores/aether.exe" -Force
+
+          # 5. Tor Expert Bundle 16.0.4 (tor.exe + pluggable_transports)
+          Invoke-WebRequest -Uri "https://dist.torproject.org/torbrowser/16.0.4/tor-expert-bundle-windows-x86_64-16.0.4.tar.gz" -OutFile "tmp_cores/tor.tar.gz"
+          New-Item -ItemType Directory -Force -Path "tmp_cores/tor" | Out-Null
+          tar -xzf "tmp_cores/tor.tar.gz" -C "tmp_cores/tor"
+          Copy-Item -Path "tmp_cores/tor/tor/*" -Destination "$cores/tor" -Recurse -Force
+
+          # Copy worker.min.js alongside app
+          Copy-Item "worker/worker.min.js" "dist/win10-11-x64/worker.min.js" -Force
+
+      - name: Download & Bundle Windows 7 SP1 Safe Cores (Go 1.20 Xray v1.8.4)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $cores7 = "dist/win7-sp1-x64/cores"
+          New-Item -ItemType Directory -Force -Path $cores7 | Out-Null
+
+          Invoke-WebRequest -Uri "https://github.com/XTLS/Xray-core/releases/download/v1.8.4/Xray-windows-64.zip" -OutFile "tmp_cores/xray-win7.zip"
+          Expand-Archive -Path "tmp_cores/xray-win7.zip" -DestinationPath "tmp_cores/xray-win7" -Force
+          Copy-Item "tmp_cores/xray-win7/xray.exe" "$cores7/xray.exe" -Force
+          Copy-Item "tmp_cores/xray-win7/geoip.dat" "$cores7/geoip.dat" -Force
+          Copy-Item "tmp_cores/xray-win7/geosite.dat" "$cores7/geosite.dat" -Force
+          if (Test-Path "tmp_cores/xray-base/wintun.dll") { Copy-Item "tmp_cores/xray-base/wintun.dll" "$cores7/wintun.dll" -Force }
+          Copy-Item "worker/worker.min.js" "dist/win7-sp1-x64/worker.min.js" -Force
+
+      - name: Create Portable ZIP Packages
+        shell: pwsh
+        run: |
+          Compress-Archive -Path "dist/win10-11-x64/*" -DestinationPath "dist/MiliConfig-Desktop-Win10-Win11-x64-Portable.zip" -Force
+          Compress-Archive -Path "dist/win7-sp1-x64/*" -DestinationPath "dist/MiliConfig-Desktop-Win7-SP1-x64-Portable.zip" -Force
+
+      - name: Build Inno Setup Installers (.exe)
+        shell: pwsh
+        run: |
+          iscc installer/MiliConfig-Win10-Win11.iss
+          iscc installer/MiliConfig-Win7.iss
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: |
+            dist/MiliConfig-Desktop-Win10-Win11-x64-Setup.exe
+            dist/MiliConfig-Desktop-Win10-Win11-x64-Portable.zip
+            dist/MiliConfig-Desktop-Win7-SP1-x64-Setup.exe
+            dist/MiliConfig-Desktop-Win7-SP1-x64-Portable.zip

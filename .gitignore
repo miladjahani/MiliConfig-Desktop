@@ -1,0 +1,16 @@
+# Build & IDE
+bin/
+obj/
+dist/
+out/
+.vs/
+*.user
+*.suo
+*.log
+*.zip
+*.exe
+!installer/*.iss
+
+# Runtime engines (fetched by CI or local script)
+engines/
+runtime/

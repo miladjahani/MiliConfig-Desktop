@@ -6,11 +6,11 @@ import 'dart:isolate';
 import 'package:flutter/material.dart' show ThemeMode;
 import 'package:flutter/services.dart' show PlatformException, rootBundle;
 import 'package:flutter/widgets.dart';
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../desktop/desktop_net.dart';
+import '../desktop/portable_storage.dart';
 import '../desktop/elevation.dart';
 import '../desktop/desktop_tunnel.dart';
 import '../desktop/desktop_updater.dart';
@@ -75,7 +75,7 @@ class AppState extends ChangeNotifier {
 
   late SharedPreferences _prefs;
   bool _ready = false;
-  final _secrets = const FlutterSecureStorage();
+  final _secrets = const AppSecretsStore();
 
   /// Persistence is ready; widget tests build the state without calling [init].
   bool get isReady => _ready;

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'portable_storage.dart';
 import 'windows_tunnel.dart';
 
 /// Thrown when a native Windows engine is missing or refuses to start.
@@ -146,7 +147,9 @@ class WindowsEngines {
   /// plugin command unquoted) and the app already runs elevated for the TUN.
   /// A standard account falls back to its own profile.
   static Directory runtimeDir(String engine) {
+    final portableDir = PortableMode.dataDir;
     final candidates = <String>[
+      if (portableDir != null) join([portableDir.path, 'engines', engine]),
       if ((Platform.environment['ProgramData'] ?? '').isNotEmpty)
         join([Platform.environment['ProgramData']!, 'MiliConfig', 'engines', engine]),
       if ((Platform.environment['LOCALAPPDATA'] ?? '').isNotEmpty)

@@ -89,7 +89,10 @@ jobs:
         shell: pwsh
         run: |
           $v = "${{ steps.ver.outputs.version }}"
-          Compress-Archive -Path "dist/bundle/*" -DestinationPath "dist/miliconfig-$v-windows-x64-portable.zip" -Force
+          if (Test-Path "dist/portable") { Remove-Item -Recurse -Force "dist/portable" }
+          Copy-Item -Path "dist/bundle" -Destination "dist/portable" -Recurse -Force
+          New-Item -ItemType File -Path "dist/portable/portable.mode" -Force | Out-Null
+          Compress-Archive -Path "dist/portable/*" -DestinationPath "dist/miliconfig-$v-windows-x64-portable.zip" -Force
 
       - name: Build Inno Setup Installer (.exe)
         shell: pwsh

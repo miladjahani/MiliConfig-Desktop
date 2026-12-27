@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'portable_storage.dart';
 import 'windows_tunnel.dart';
 
 /// How the desktop build captures traffic.
@@ -732,6 +733,8 @@ class DesktopTunnel {
   /// Where the desktop build keeps its own files: the XDG config dir on Linux, APPDATA on
   /// Windows.
   static String _dataRoot() {
+    final portableDir = PortableMode.dataDir;
+    if (portableDir != null) return portableDir.path;
     final env = Platform.environment;
     if (Platform.isWindows) {
       final appData = env['APPDATA'];

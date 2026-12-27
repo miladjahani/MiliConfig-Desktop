@@ -1,4 +1,4 @@
-name: CI
+name: CI (Windows)
 
 on:
   push:
@@ -13,19 +13,16 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Setup .NET 8 SDK
-        uses: actions/setup-dotnet@v4
+      - uses: subosito/flutter-action@v2
         with:
-          dotnet-version: '8.0.x'
+          channel: stable
+          cache: true
 
-      - name: Restore solution
-        run: dotnet restore MiliConfig.Desktop.sln
+      - name: Install dependencies
+        run: flutter pub get
 
-      - name: Build Windows 10/11 (net8.0-windows)
-        run: dotnet build src/MiliConfig.Desktop/MiliConfig.Desktop.csproj -c Release -f net8.0-windows --no-restore
+      - name: Run Flutter unit tests
+        run: flutter test
 
-      - name: Build Windows 7 SP1 Legacy (net48)
-        run: dotnet build src/MiliConfig.Desktop/MiliConfig.Desktop.csproj -c Release -f net48 --no-restore
-
-      - name: Run Unit Tests
-        run: dotnet test tests/MiliConfig.Desktop.Tests/MiliConfig.Desktop.Tests.csproj -c Release --verbosity normal
+      - name: Build Windows x64 Release
+        run: flutter build windows --release

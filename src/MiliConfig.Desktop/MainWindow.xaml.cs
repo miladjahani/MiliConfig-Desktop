@@ -16,7 +16,7 @@ using MiliConfig.Core.Engines;
 using MiliConfig.Core.Models;
 using MiliConfig.Core.Network;
 using MiliConfig.Core.Services;
-using MiliConfig.Desktop.UI;
+using Localization = MiliConfig.Desktop.UI.Localization;
 
 namespace MiliConfig.Desktop
 {

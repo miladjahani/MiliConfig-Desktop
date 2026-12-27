@@ -602,12 +602,51 @@ class XrayConfigBuilder {
       isWarp: true,
       outboundAddrs: const [],
     );
+    final routing = config['routing'] as Map<String, dynamic>;
+    final rules = (routing['rules'] as List).cast<Map<String, dynamic>>();
     if (workerInbound != null && workerRule != null) {
       final inbounds = (config['inbounds'] as List).cast<Map<String, dynamic>>();
       inbounds.add(workerInbound);
-      final routing = config['routing'] as Map<String, dynamic>;
-      final rules = (routing['rules'] as List).cast<Map<String, dynamic>>();
       rules.insert(0, workerRule);
+    } else {
+      // Prevent Aether's own MASQUE/WARP endpoints & registration API from
+      // looping back into the Windows Wintun adapter (aether.exe is a separate
+      // process not bound by Xray's autoOutboundsInterface).
+      final directIps = <String>[
+        '162.159.192.0/21',
+        '162.159.193.0/24',
+        '162.159.195.0/24',
+        '162.159.197.0/24',
+        '162.159.198.0/24',
+        '188.114.96.0/22',
+        '2606:4700:d0::/48',
+        '2606:4700:d1::/48',
+      ];
+      final customPeer = device.aetherPeer.trim();
+      if (customPeer.isNotEmpty) {
+        final hostOnly = customPeer.startsWith('[')
+            ? customPeer.substring(1).split(']').first
+            : customPeer.split(':').first;
+        if (hostOnly.isNotEmpty && !directIps.contains(hostOnly)) {
+          directIps.add(hostOnly);
+        }
+      }
+      rules.insertAll(0, [
+        {
+          'type': 'field',
+          'ip': directIps,
+          'outboundTag': 'direct',
+        },
+        {
+          'type': 'field',
+          'domain': [
+            'full:api.cloudflareclient.com',
+            'full:engage.cloudflareclient.com',
+            'full:zero-trust-client.cloudflareclient.com',
+          ],
+          'outboundTag': 'direct',
+        },
+      ]);
     }
     return XrayBuild(config);
   }

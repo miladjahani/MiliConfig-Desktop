@@ -647,6 +647,7 @@ class WindowsMihomo {
   Future<void> start(
     String yaml, {
     required bool wholeSystem,
+    int mixedPort = WindowsEngines.mihomoMixedPort,
     String? wintun,
   }) async {
     if (!WindowsEngines.isWindows) {
@@ -697,7 +698,7 @@ class WindowsMihomo {
       }),
     );
     try {
-      await _waitForPort(WindowsEngines.mihomoMixedPort);
+      await _waitForPort(mixedPort);
       if (wholeSystem) {
         await _waitForRoute();
       }

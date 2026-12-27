@@ -1955,9 +1955,9 @@ class AppState extends ChangeNotifier {
       // A whole-system tunnel needs administrator rights. Ask now, not at
       // start-up, and only when the user actually picked that mode.
       if (!proxyMode && !await ensureWholeSystemPrivileges()) {
-        throw StateError(
-          'MiliConfig restarted with administrator rights. Connect again.',
-        );
+        // An elevated instance is now starting; close this unprivileged copy
+        // cleanly so two windows never fight over local ports.
+        exit(0);
       }
       // Mihomo is its own core on every platform: on Windows it owns a TUN adapter the
       // way NekoBox and Throne run it, instead of Xray's.
@@ -2000,7 +2000,9 @@ class AppState extends ChangeNotifier {
           );
           final check = await DesktopNet.verify(
             directIp: directIpInfo?.ip,
-            timeout: Duration(seconds: torExit ? 30 : 12),
+            timeout: Duration(seconds: torExit ? 36 : 18),
+            attempts: torExit ? 4 : 3,
+            isAlive: () => desktopTunnel.isRunning && (!torExit || windowsTor.isRunning),
           );
           if (!check.ok) {
             throw DesktopTunnelException(
@@ -2088,6 +2090,7 @@ class AppState extends ChangeNotifier {
             'Deploy or select a worker first, or add a Mihomo subscription.',
       );
     }
+    final mixedPort = device.mihomoMixedPort;
     final failures = <String>[];
     for (final wholeSystem in <bool>[if (!proxyMode) true, false]) {
       final label = wholeSystem ? 'Mihomo TUN' : 'Mihomo proxy';
@@ -2099,6 +2102,7 @@ class AppState extends ChangeNotifier {
             connection: own,
           ),
           wholeSystem: wholeSystem,
+          mixedPort: mixedPort,
           wintun: wholeSystem
               ? DesktopTunnel.wintunBesideBundledCore()
               : null,
@@ -2111,10 +2115,13 @@ class AppState extends ChangeNotifier {
             region: device.exitRegion,
           );
         }
-        // Its port answers as soon as the config loads; only a request through it proves
-        // the subscription's own node works.
+        // Its port answers as soon as the config loads; retry while providers
+        // and url-test/smart groups warm up.
         final check = await DesktopNet.verify(
-          port: WindowsEngines.mihomoMixedPort,
+          port: mixedPort,
+          timeout: const Duration(seconds: 24),
+          attempts: 4,
+          isAlive: () => windowsMihomo.isRunning,
         );
         if (!check.ok) {
           throw WindowsEngineException(
@@ -2123,13 +2130,13 @@ class AppState extends ChangeNotifier {
         }
         final sysProxy = wholeSystem
             ? null
-            : await SystemProxy.enable(WindowsEngines.mihomoMixedPort);
+            : await SystemProxy.enable(mixedPort);
         desktopTunnel.attachExternal(
           wholeSystem: wholeSystem,
           note: wholeSystem
               ? 'Mihomo TUN: every program goes through the subscription.'
               : [
-                  'Mihomo proxy on 127.0.0.1:${WindowsEngines.mihomoMixedPort}',
+                  'Mihomo proxy on 127.0.0.1:$mixedPort',
                   if (failures.isNotEmpty) '(${failures.last})',
                 ].join(' '),
         );
@@ -2197,7 +2204,12 @@ class AppState extends ChangeNotifier {
             region: device.exitRegion,
           );
         }
-        final check = await DesktopNet.verify(port: mixedPort);
+        final check = await DesktopNet.verify(
+          port: mixedPort,
+          timeout: const Duration(seconds: 24),
+          attempts: 4,
+          isAlive: () => windowsConcord.isRunning,
+        );
         if (!check.ok) {
           throw WindowsEngineException(
             check.reason ?? 'Concord carried no traffic',
@@ -2279,7 +2291,10 @@ class AppState extends ChangeNotifier {
         }
         final check = await DesktopNet.verify(
           directIp: directIpInfo?.ip,
-          timeout: const Duration(seconds: 20),
+          timeout: const Duration(seconds: 48),
+          attempts: 6,
+          retryDelay: const Duration(seconds: 3),
+          isAlive: () => windowsAether.isRunning && desktopTunnel.isRunning,
         );
         if (!check.ok) {
           throw DesktopTunnelException(

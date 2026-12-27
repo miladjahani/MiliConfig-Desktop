@@ -1356,7 +1356,7 @@ class AppState extends ChangeNotifier {
         _onDesktopCoreExit('Mihomo: $reason');
     windowsConcord.onUnexpectedExit = (reason) =>
         _onDesktopCoreExit('Concord: $reason');
-    windowsAether.onUnexpectedExit = (reason) => _onDesktopCoreLost('Aether stopped: $reason');
+    windowsAether.onUnexpectedExit = (reason) => _onDesktopCoreExit('Aether: $reason');
     notifyListeners();
     _redeployDue();
     unawaited(refreshUsage());
